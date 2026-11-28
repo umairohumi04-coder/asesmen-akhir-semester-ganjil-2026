@@ -1008,6 +1008,7 @@
     }
 
     unlockSirenAudio();
+    requestScreenWakeLock();
     const elem = document.documentElement;
     if (elem.requestFullscreen) {
       elem.requestFullscreen().catch(() => {});
@@ -1063,14 +1064,42 @@
       String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
   }
 
+  // 1. Screen Wake Lock: Menahan layar HP agar tidak otomatis redup/mati saat ujian berlangsung
+  let screenWakeLock = null;
+  async function requestScreenWakeLock() {
+    try {
+      if ("wakeLock" in navigator && !screenWakeLock) {
+        screenWakeLock = await navigator.wakeLock.request("screen");
+        screenWakeLock.addEventListener("release", () => {
+          screenWakeLock = null;
+        });
+      }
+    } catch (e) {}
+  }
+
+  function releaseScreenWakeLock() {
+    try {
+      if (screenWakeLock) {
+        screenWakeLock.release().catch(() => {});
+        screenWakeLock = null;
+      }
+    } catch (e) {}
+  }
+
+  // 2. Deteksi Pelanggaran dengan Toleransi Layar Mati / Tombol Samping & Pemilihan Akun
   let violationGraceTimer = null;
-  const VIOLATION_GRACE_MS = 3000; // Jeda toleransi 3 detik untuk transisi pemilihan akun Google Form
+  let hiddenStartTime = null;
+  const VIOLATION_GRACE_MS = 3500; // Jeda 3.5 detik untuk pindah tab/aplikasi atau pilih email
+  const SCREEN_OFF_TOLERANCE_MS = 45000; // Toleransi hingga 45 detik jika layar HP mati lalu dinyalakan lagi langsung ke halaman ujian
 
   function scheduleViolationCheck() {
     if (!isExamActive || violationGraceTimer) return;
     violationGraceTimer = setTimeout(() => {
       violationGraceTimer = null;
-      if (isExamActive && (document.hidden || !document.hasFocus())) {
+      if (!isExamActive) return;
+      // Jangan bunyikan sirine saat layar HP sedang mati total (document.hidden === true),
+      // cukup bunyikan langsung jika layar masih menyala tetapi fokus berpindah ke aplikasi/tab lain (!document.hasFocus()).
+      if (!document.hidden && !document.hasFocus()) {
         triggerViolation();
       }
     }, VIOLATION_GRACE_MS);
@@ -1086,18 +1115,33 @@
   document.addEventListener("visibilitychange", function() {
     if (!isExamActive) return;
     if (document.hidden) {
-      scheduleViolationCheck();
-    } else if (document.hasFocus()) {
+      hiddenStartTime = Date.now();
       cancelViolationCheck();
+    } else {
+      // Layar HP hidup kembali atau tab kembali aktif
+      requestScreenWakeLock();
+      const hiddenDuration = hiddenStartTime ? (Date.now() - hiddenStartTime) : 0;
+      hiddenStartTime = null;
+      cancelViolationCheck();
+
+      // Jika layar mati/tersembunyi terlalu lama (> 45 detik), baru catat sebagai pelanggaran
+      if (hiddenDuration > SCREEN_OFF_TOLERANCE_MS) {
+        triggerViolation();
+      }
     }
   });
 
   window.addEventListener("blur", function() {
-    if (isExamActive) scheduleViolationCheck();
+    if (isExamActive && !document.hidden) {
+      scheduleViolationCheck();
+    }
   });
 
   window.addEventListener("focus", function() {
-    if (!document.hidden) cancelViolationCheck();
+    if (!document.hidden) {
+      cancelViolationCheck();
+      if (isExamActive) requestScreenWakeLock();
+    }
   });
 
   // Bunyi sirine otomatis (Web Audio API) tanpa file eksternal saat pelanggaran
@@ -1188,6 +1232,7 @@ Jangan keluar dari halaman ujian!`);
   function finishExam(force = false) {
     if (!force && !confirm("Yakin sudah mengirim jawaban dan ingin mengakhiri ujian?")) return;
     cancelViolationCheck();
+    releaseScreenWakeLock();
     isExamActive = false;
     clearInterval(timerInterval);
     currentUser.status = "Selesai";
