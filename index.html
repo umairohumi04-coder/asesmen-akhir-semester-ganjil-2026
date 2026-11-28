@@ -1025,10 +1025,29 @@
     isExamActive = true;
 
     remainingSeconds = selectedSubject.durasi * 60;
+    let fiveMinWarnShown = false;
     updateTimerDisplay();
     timerInterval = setInterval(() => {
       remainingSeconds--;
       updateTimerDisplay();
+      if (remainingSeconds === 300 && !fiveMinWarnShown) {
+        fiveMinWarnShown = true;
+        try {
+          unlockSirenAudio();
+          if (sirenAudioCtx) {
+            const osc = sirenAudioCtx.createOscillator();
+            const gain = sirenAudioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(780, sirenAudioCtx.currentTime);
+            gain.gain.setValueAtTime(0.25, sirenAudioCtx.currentTime);
+            osc.connect(gain);
+            gain.connect(sirenAudioCtx.destination);
+            osc.start();
+            osc.stop(sirenAudioCtx.currentTime + 0.45);
+          }
+        } catch (e) {}
+        alert("⏰ PERINGATAN WAKTU: Sisa waktu ujian tinggal 5 MENIT lagi!\nSegera periksa jawaban Anda dan tekan tombol KIRIM / SUBMIT di Google Form sebelum waktu habis.");
+      }
       if (remainingSeconds <= 0) {
         clearInterval(timerInterval);
         alert("Waktu ujian habis!");
@@ -1044,12 +1063,41 @@
       String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
   }
 
+  let violationGraceTimer = null;
+  const VIOLATION_GRACE_MS = 3000; // Jeda toleransi 3 detik untuk transisi pemilihan akun Google Form
+
+  function scheduleViolationCheck() {
+    if (!isExamActive || violationGraceTimer) return;
+    violationGraceTimer = setTimeout(() => {
+      violationGraceTimer = null;
+      if (isExamActive && (document.hidden || !document.hasFocus())) {
+        triggerViolation();
+      }
+    }, VIOLATION_GRACE_MS);
+  }
+
+  function cancelViolationCheck() {
+    if (violationGraceTimer) {
+      clearTimeout(violationGraceTimer);
+      violationGraceTimer = null;
+    }
+  }
+
   document.addEventListener("visibilitychange", function() {
-    if (document.hidden && isExamActive) triggerViolation();
+    if (!isExamActive) return;
+    if (document.hidden) {
+      scheduleViolationCheck();
+    } else if (document.hasFocus()) {
+      cancelViolationCheck();
+    }
   });
 
   window.addEventListener("blur", function() {
-    if (isExamActive) triggerViolation();
+    if (isExamActive) scheduleViolationCheck();
+  });
+
+  window.addEventListener("focus", function() {
+    if (!document.hidden) cancelViolationCheck();
   });
 
   // Bunyi sirine otomatis (Web Audio API) tanpa file eksternal saat pelanggaran
@@ -1139,6 +1187,7 @@ Jangan keluar dari halaman ujian!`);
 
   function finishExam(force = false) {
     if (!force && !confirm("Yakin sudah mengirim jawaban dan ingin mengakhiri ujian?")) return;
+    cancelViolationCheck();
     isExamActive = false;
     clearInterval(timerInterval);
     currentUser.status = "Selesai";
