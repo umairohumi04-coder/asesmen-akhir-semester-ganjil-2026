@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>CBT AAS ONLINE - SMAN 1 RAJABASA</title>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -28,7 +31,7 @@
       background: linear-gradient(135deg, #09192f 0%, #163b6b 100%); padding: 16px;
     }
     .login-card {
-      background: var(--card); width: 100%; max-width: 460px; border-radius: 16px;
+      background: var(--card); width: 100%; max-width: 470px; border-radius: 16px;
       padding: 28px 24px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.3); text-align: center;
     }
     .logo-badge {
@@ -82,7 +85,7 @@
       gap: 10px; flex-wrap: wrap;
     }
     .navbar-brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .container { max-width: 1180px; margin: 20px auto; padding: 0 16px; }
+    .container { max-width: 1200px; margin: 20px auto; padding: 0 16px; }
 
     .tabs { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 20px; padding-bottom: 4px; }
     .tab-btn {
@@ -105,6 +108,13 @@
     }
     .stat-box h2 { margin: 0; font-size: 26px; color: var(--secondary); }
     .stat-box span { font-size: 11px; color: #64748b; font-weight: 700; }
+
+    .bulk-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 14px;
+    }
+    .bulk-bar span { font-size: 12px; font-weight: 700; color: #92400e; margin-right: 4px; }
 
     .table-responsive { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -152,6 +162,9 @@
     <h1>AAS ONLINE</h1>
     <p>SMA NEGERI 1 RAJABASA</p>
     <div id="login-sync-status" class="sync-pill offline">⏳ Menghubungkan ke Firebase...</div>
+    <div id="active-session-banner" style="font-size:12px; background:#eff6ff; color:#1e40af; padding:8px 12px; border-radius:8px; margin-bottom:14px; font-weight:600;">
+      Memuat jadwal mapel aktif...
+    </div>
 
     <div class="mode-switch">
       <button type="button" id="btn-mode-siswa" class="mode-btn active" onclick="setLoginMode('SISWA')">🎓 Peserta Ujian</button>
@@ -217,7 +230,10 @@
       <span id="role-badge" class="badge badge-warn">ADMIN</span>
       <span id="admin-sync-status" class="badge badge-ok">🟢 LIVE FIREBASE</span>
     </div>
-    <button onclick="logout()" class="btn btn-danger">Keluar</button>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button onclick="forceReconnectFirebase()" class="btn btn-warning" style="padding:7px 12px;">🔄 Segarkan Koneksi</button>
+      <button onclick="logout()" class="btn btn-danger" style="padding:7px 12px;">Keluar</button>
+    </div>
   </div>
 
   <div class="container">
@@ -251,13 +267,13 @@
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
         <h3 style="margin:0; border:none; padding:0;">Pantauan Langsung Siswa (12 Rombel)</h3>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <select id="filter-kelas" class="form-control" style="padding:8px 10px; font-size:13px; width:130px;" onchange="renderTable()">
+          <select id="filter-kelas" class="form-control" style="padding:8px 10px; font-size:13px; width:135px;" onchange="renderTable()">
             <option value="">Semua Rombel</option>
             <option value="X-1">X-1</option><option value="X-2">X-2</option><option value="X-3">X-3</option><option value="X-4">X-4</option><option value="X-5">X-5</option>
             <option value="XI-1">XI-1</option><option value="XI-2">XI-2</option><option value="XI-3">XI-3</option><option value="XI-4">XI-4</option>
             <option value="XII-1">XII-1</option><option value="XII-2">XII-2</option><option value="XII-3">XII-3</option>
           </select>
-          <select id="filter-status" class="form-control" style="padding:8px 10px; font-size:13px; width:155px;" onchange="renderTable()">
+          <select id="filter-status" class="form-control" style="padding:8px 10px; font-size:13px; width:160px;" onchange="renderTable()">
             <option value="">Semua Status</option>
             <option value="Selesai">Sudah Selesai</option>
             <option value="Mengerjakan">Sedang Mengerjakan</option>
@@ -267,6 +283,14 @@
           <input type="text" id="search-siswa" class="form-control" style="padding:8px 12px; font-size:13px; width:170px;" placeholder="Cari Nama Siswa..." onkeyup="renderTable()" />
           <button onclick="exportExcel()" class="btn btn-success">📥 Rekap Excel</button>
         </div>
+      </div>
+
+      <!-- KONTROL AKSI MASSAL (SOLUSI RESET CEPAT GANTI MAPEL) -->
+      <div class="bulk-bar">
+        <span>⚡ Aksi Cepat Pergantian Mapel:</span>
+        <button onclick="resetByFilter()" class="btn btn-warning">🔄 Reset Sesuai Filter / Rombel</button>
+        <button onclick="tandaiSelesaiYangMenggantung()" class="btn btn-success">✅ Tandai Selesai yg Masih "Mengerjakan"</button>
+        <button onclick="resetAllStudents()" class="btn btn-danger">🧹 Reset Semua 422 Siswa (Sesi Baru)</button>
       </div>
 
       <div class="table-responsive">
@@ -290,7 +314,10 @@
 
     <!-- TAB 2: BANK LINK 17 MAPEL & BUKA/TUTUP -->
     <div id="tab-mapel" class="card hidden">
-      <h3>Kelola 17 Mata Pelajaran & Status Buka/Tutup</h3>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <h3 style="margin:0; border:none; padding:0;">Kelola 17 Mata Pelajaran & Status Buka/Tutup</h3>
+        <button onclick="tutupSemuaMapel()" class="btn btn-danger">🔒 Tutup Semua Mapel Sekaligus</button>
+      </div>
 
       <div id="form-tambah-mapel" style="background:#f8fafc; padding:16px; border-radius:10px; border:1px solid #e2e8f0; margin-bottom:20px;">
         <div style="font-weight:700; font-size:14px; color:var(--primary); margin-bottom:12px;">➕ Tambah / Siapkan Link Mata Pelajaran</div>
@@ -352,7 +379,7 @@
     <div id="tab-siswa" class="card hidden">
       <h3>Pengaturan Data Peserta & Anti-Curang</h3>
       <p style="font-size: 13px; color: #475569;">
-        Database <b>422 peserta SMAN 1 Rajabasa</b> sudah tertanam otomatis di sistem dan tersinkron ke Firebase. Anda juga dapat memperbarui via Excel (kolom <b>NAMA</b> dan <b>KELAS</b>) atau mereset ulang ke data awal.
+        Database <b>422 peserta SMAN 1 Rajabasa</b> tersinkron secara atomik per siswa ke Firebase agar kuat diakses serentak oleh seluruh rombel tanpa tumpang tindih data.
       </p>
       <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px;">
         <input type="file" id="excel-file" accept=".xlsx, .xls, .csv" class="form-control" style="max-width: 320px;" />
@@ -379,16 +406,20 @@
   <div class="login-card" style="max-width: 520px; text-align: left;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
       <h2 style="margin:0; color:var(--primary); font-size:18px;">RUANG TUNGGU UJIAN</h2>
-      <button onclick="logout()" class="btn btn-danger" style="padding:6px 10px;">Keluar</button>
+      <div style="display:flex; gap:6px;">
+        <button onclick="refreshMapelSiswa()" class="btn btn-warning" style="padding:6px 10px;">🔄 Cek Mapel</button>
+        <button onclick="logout()" class="btn btn-danger" style="padding:6px 10px;">Keluar</button>
+      </div>
     </div>
 
     <div style="background:#f8fafc; padding:12px 14px; border-radius:10px; border:1px solid #e2e8f0; margin-bottom:16px; font-size:13px;">
       <div><b>Nama Peserta:</b> <span id="info-nama">-</span></div>
       <div><b>Rombel Kelas:</b> <span id="info-kelas">-</span></div>
+      <div><b>Status Sesi Terakhir:</b> <span id="info-status-sesi" class="badge badge-info">Belum Mulai</span></div>
     </div>
 
     <div style="font-weight:700; font-size:14px; color:var(--primary); margin-bottom:10px;">
-      Pilih Mata Pelajaran yang Dibuka:
+      Pilih Mata Pelajaran yang Dibuka Saat Ini:
     </div>
     <div id="list-mapel-siswa" style="margin-bottom: 16px;"></div>
 
@@ -443,9 +474,9 @@
 <script>
   const PASS_SISWA = "10825076";
   const PIN_PENGAWAS = "1234";
-  const DATA_VERSION = "v422_fb_2026";
+  const DATA_VERSION = "v422_fb_2026_v2";
 
-  // Konfigurasi Firebase proyek aas-web (Singapore Realtime Database)
+  // Konfigurasi Firebase proyek asesmen-akhir-semester-ganjil (Singapore Realtime Database)
   const firebaseConfig = {
     apiKey: "AIzaSyCbyf0KPRmBxca1iAZ_oKMbsMGsMmrR3xA",
     authDomain: "asesmen-akhir-semester-ganjil.firebaseapp.com",
@@ -475,14 +506,46 @@
     }));
   }
 
+  function normalizeStudentsMap(rawVal) {
+    const baseMap = {};
+    buildDefaultStudents().forEach(s => { baseMap[s.id] = s; });
+
+    if (Array.isArray(rawVal)) {
+      rawVal.forEach(item => {
+        if (item && item.id) {
+          baseMap[item.id] = Object.assign({}, baseMap[item.id] || {}, item);
+        }
+      });
+    } else if (rawVal && typeof rawVal === "object") {
+      Object.keys(rawVal).forEach(key => {
+        const item = rawVal[key];
+        if (item && typeof item === "object") {
+          const sid = item.id || key;
+          baseMap[sid] = Object.assign({}, baseMap[sid] || {}, item, { id: sid });
+        }
+      });
+    }
+    return Object.values(baseMap);
+  }
+
+  function studentsListToObject(list) {
+    const obj = {};
+    list.forEach(s => {
+      if (s && s.id) obj[s.id] = s;
+    });
+    return obj;
+  }
+
   const DEFAULT_SUBJECTS = [
     { id: 1, nama: "Biologi", kelasTarget: "SEMUA", durasi: 90, link: "https://docs.google.com/forms", token: "", aktif: false },
     { id: 2, nama: "Fisika", kelasTarget: "SEMUA", durasi: 90, link: "https://docs.google.com/forms", token: "", aktif: false }
   ];
 
   let maxWarn = parseInt(localStorage.getItem("cbt_max_warn")) || 3;
-  let subjects = JSON.parse(localStorage.getItem("cbt_subjects")) || DEFAULT_SUBJECTS.slice();
+  let subjects = DEFAULT_SUBJECTS.slice();
   let students = buildDefaultStudents();
+  let sessionEpoch = 1;
+  let isFirebaseConnected = false;
 
   let currentUser = null;
   let selectedSubject = null;
@@ -490,8 +553,18 @@
   let timerInterval = null;
   let remainingSeconds = 0;
   let isExamActive = false;
+  let renderDebounceTimer = null;
+
+  function scheduleRenderTable() {
+    if (!currentRole) return;
+    if (renderDebounceTimer) clearTimeout(renderDebounceTimer);
+    renderDebounceTimer = setTimeout(() => {
+      renderTable();
+    }, 250);
+  }
 
   function updateSyncBadge(connected) {
+    isFirebaseConnected = connected;
     const loginPill = document.getElementById("login-sync-status");
     const adminBadge = document.getElementById("admin-sync-status");
     if (connected) {
@@ -503,7 +576,7 @@
       }
     } else {
       loginPill.className = "sync-pill offline";
-      loginPill.innerHTML = "⚠️ Mode Cadangan Lokal";
+      loginPill.innerHTML = "⚠️ Mode Cadangan Lokal (Menyambung ulang...)";
       if (adminBadge) {
         adminBadge.className = "badge badge-warn";
         adminBadge.innerText = "⚠️ LOKAL";
@@ -511,11 +584,36 @@
     }
   }
 
+  function forceReconnectFirebase() {
+    try {
+      db.goOffline();
+      setTimeout(() => {
+        db.goOnline();
+      }, 300);
+    } catch (e) {}
+  }
+
   db.ref(".info/connected").on("value", (snap) => {
     updateSyncBadge(Boolean(snap.val()));
   });
 
-  // Sinkronisasi daftar mata pelajaran secara real-time dari Firebase
+  function updateActiveSessionBanner() {
+    const banner = document.getElementById("active-session-banner");
+    if (!banner) return;
+    const aktifList = subjects.filter(m => m.aktif);
+    if (aktifList.length === 0) {
+      banner.style.background = "#fef3c7";
+      banner.style.color = "#92400e";
+      banner.innerHTML = "🔒 Saat ini belum ada mapel yang dibuka oleh panitia.";
+    } else {
+      const names = aktifList.map(m => `${m.nama} (${m.kelasTarget})`).join(", ");
+      banner.style.background = "#dcfce7";
+      banner.style.color = "#166534";
+      banner.innerHTML = `🟢 Mapel Dibuka: <b>${names}</b>`;
+    }
+  }
+
+  // Sinkronisasi daftar mata pelajaran secara real-time dari Firebase (tanpa cache stale)
   db.ref("cbt_2026/subjects").on("value", (snap) => {
     const val = snap.val();
     if (Array.isArray(val) && val.length > 0) {
@@ -526,32 +624,46 @@
       db.ref("cbt_2026/subjects").set(DEFAULT_SUBJECTS);
       subjects = DEFAULT_SUBJECTS.slice();
     }
-    localStorage.setItem("cbt_subjects", JSON.stringify(subjects));
+
+    updateActiveSessionBanner();
     if (currentRole) renderMapelTable();
+
+    // Jika siswa sedang di ruang tunggu, perbarui daftar mapel otomatis & bersihkan pilihan mapel lama yang sudah ditutup
     if (currentUser && !document.getElementById("view-pre-exam").classList.contains("hidden")) {
+      if (selectedSubject) {
+        const stillOpen = subjects.find(m => m.id === selectedSubject.id && m.aktif);
+        if (!stillOpen) {
+          selectedSubject = null;
+          document.getElementById("konfirmasi-mulai-box").classList.add("hidden");
+        }
+      }
       showPreExam();
     }
   });
 
-  // Sinkronisasi data & status 422 peserta secara real-time dari Firebase
+  // Sinkronisasi data & status 422 peserta (disimpan per-ID agar ringan & anti bentrok saat 422 siswa masuk serentak)
   db.ref("cbt_2026/students").on("value", (snap) => {
     const val = snap.val();
-    if (Array.isArray(val) && val.length > 0) {
-      students = val;
-    } else if (val && typeof val === "object") {
-      students = Object.values(val);
+    if (!val) {
+      const initialList = buildDefaultStudents();
+      db.ref("cbt_2026/students").set(studentsListToObject(initialList));
+      students = initialList;
+    } else if (Array.isArray(val)) {
+      // Migrasi otomatis format array lama ke object keyed by student.id agar hemat bandwidth
+      students = normalizeStudentsMap(val);
+      db.ref("cbt_2026/students").set(studentsListToObject(students)).catch(() => {});
     } else {
-      const initial = buildDefaultStudents();
-      db.ref("cbt_2026/students").set(initial);
-      students = initial;
+      students = normalizeStudentsMap(val);
     }
-    localStorage.setItem("cbt_students", JSON.stringify(students));
 
     if (currentUser) {
       const updatedMe = students.find(s => s.id === currentUser.id) ||
         students.find(s => s.nama.toUpperCase() === currentUser.nama.toUpperCase() && s.kelas.toUpperCase() === currentUser.kelas.toUpperCase());
       if (updatedMe) {
         currentUser = updatedMe;
+        const statusEl = document.getElementById("info-status-sesi");
+        if (statusEl) statusEl.innerText = currentUser.status + (currentUser.mapel && currentUser.mapel !== "-" ? ` (${currentUser.mapel})` : "");
+
         if (currentUser.status === "Terkunci" && isExamActive) {
           isExamActive = false;
           clearInterval(timerInterval);
@@ -561,17 +673,21 @@
       }
     }
 
-    if (currentRole) renderTable();
+    scheduleRenderTable();
   });
 
-  // Sinkronisasi batas pelanggaran dari Firebase
-  db.ref("cbt_2026/config/maxWarn").on("value", (snap) => {
-    const v = parseInt(snap.val());
+  // Sinkronisasi batas pelanggaran & epoch sesi dari Firebase
+  db.ref("cbt_2026/config").on("value", (snap) => {
+    const cfg = snap.val() || {};
+    const v = parseInt(cfg.maxWarn);
     if (!isNaN(v) && v >= 1) {
       maxWarn = v;
       localStorage.setItem("cbt_max_warn", maxWarn);
       const inp = document.getElementById("cfg-max-warn");
       if (inp) inp.value = maxWarn;
+    }
+    if (cfg.sessionEpoch) {
+      sessionEpoch = cfg.sessionEpoch;
     }
   });
 
@@ -654,9 +770,14 @@
           waktuSelesai: "-"
         };
         students.push(found);
-        saveStudents();
+        saveSingleStudent(found);
       }
     }
+
+    // Reset pilihan mapel lama agar tidak terbawa ke sesi baru
+    selectedSubject = null;
+    document.getElementById("konfirmasi-mulai-box").classList.add("hidden");
+    document.getElementById("exam-frame").src = "about:blank";
 
     currentUser = found;
     if (found.status === "Terkunci") {
@@ -739,9 +860,24 @@
   }
 
   function toggleStatusMapel(index) {
-    subjects[index].aktif = !subjects[index].aktif;
+    const akanDibuka = !subjects[index].aktif;
+    subjects[index].aktif = akanDibuka;
     saveSubjects();
     renderMapelTable();
+    updateActiveSessionBanner();
+
+    if (akanDibuka) {
+      db.ref("cbt_2026/config/sessionEpoch").set(Date.now()).catch(() => {});
+    }
+  }
+
+  function tutupSemuaMapel() {
+    if (!confirm("Tutup semua mata pelajaran yang sedang terbuka saat ini?")) return;
+    subjects.forEach(m => { m.aktif = false; });
+    saveSubjects();
+    renderMapelTable();
+    updateActiveSessionBanner();
+    alert("Semua mata pelajaran berhasil ditutup.");
   }
 
   function hapusMapel(index) {
@@ -753,7 +889,6 @@
   }
 
   function saveSubjects() {
-    localStorage.setItem("cbt_subjects", JSON.stringify(subjects));
     db.ref("cbt_2026/subjects").set(subjects).catch(() => {});
   }
 
@@ -792,19 +927,16 @@
     const filterKls = document.getElementById("filter-kelas").value;
     const filterSts = document.getElementById("filter-status").value;
     const tbody = document.getElementById("tbody-monitor");
-    tbody.innerHTML = "";
 
     let selesai = 0, mengerjakan = 0, langgar = 0;
+    const rowsHtml = [];
+    let no = 1;
 
-    students.forEach(s => {
+    students.forEach((s, realIndex) => {
       if (s.status === "Selesai") selesai++;
       if (s.status === "Mengerjakan") mengerjakan++;
       if (s.status === "Terkunci" || s.warn > 0) langgar++;
-    });
 
-    let no = 1;
-    students.forEach(s => {
-      const realIndex = students.findIndex(item => item.id === s.id);
       const matchKelas = !filterKls || s.kelas.toUpperCase() === filterKls.toUpperCase();
       const matchStatus = !filterSts || s.status === filterSts;
       const matchKeyword = !keyword || s.nama.toLowerCase().includes(keyword) || s.kelas.toLowerCase().includes(keyword);
@@ -819,7 +951,7 @@
           ? `<span class="badge badge-lock">${s.warn}x</span>`
           : `<span class="badge badge-closed">0x</span>`;
 
-        tbody.innerHTML += `
+        rowsHtml.push(`
           <tr>
             <td>${no++}</td>
             <td><b>${s.nama}</b></td>
@@ -832,33 +964,126 @@
               <button onclick="resetStudent(${realIndex})" class="btn btn-warning">🔓 Reset</button>
             </td>
           </tr>
-        `;
+        `);
       }
     });
 
+    tbody.innerHTML = rowsHtml.join("");
     document.getElementById("stat-total").innerText = students.length;
     document.getElementById("stat-selesai").innerText = selesai;
     document.getElementById("stat-mengerjakan").innerText = mengerjakan;
     document.getElementById("stat-langgar").innerText = langgar;
   }
 
+  // Simpan HANYA 1 siswa (atomik per-ID) — mencegah 422 siswa saling menimpa saat login bersamaan!
+  function saveSingleStudent(studentObj) {
+    if (!studentObj || !studentObj.id) return;
+    const idx = students.findIndex(s => s.id === studentObj.id);
+    if (idx >= 0) students[idx] = Object.assign({}, studentObj);
+    db.ref("cbt_2026/students/" + studentObj.id).set(studentObj).catch(() => {});
+  }
+
   function resetStudent(idx) {
     if (idx < 0) return;
+    students[idx].mapel = "-";
     students[idx].status = "Belum Mulai";
     students[idx].warn = 0;
     students[idx].waktuSelesai = "-";
-    saveStudents();
+    saveSingleStudent(students[idx]);
     renderTable();
-    alert("Status " + students[idx].nama + " berhasil di-reset.");
   }
 
-  function saveStudents() {
-    if (currentUser) {
-      const idx = students.findIndex(s => s.id === currentUser.id);
-      if (idx >= 0) students[idx] = Object.assign({}, currentUser);
+  // RESET MASSAL 1: Reset sesuai filter rombel / status yang sedang dipilih
+  function resetByFilter() {
+    const filterKls = document.getElementById("filter-kelas").value;
+    const filterSts = document.getElementById("filter-status").value;
+    const keyword = document.getElementById("search-siswa").value.toLowerCase();
+
+    const targets = students.filter(s => {
+      const matchKelas = !filterKls || s.kelas.toUpperCase() === filterKls.toUpperCase();
+      const matchStatus = !filterSts || s.status === filterSts;
+      const matchKeyword = !keyword || s.nama.toLowerCase().includes(keyword) || s.kelas.toLowerCase().includes(keyword);
+      return matchKelas && matchStatus && matchKeyword;
+    });
+
+    if (!targets.length) {
+      alert("Tidak ada peserta yang sesuai filter saat ini.");
+      return;
     }
-    localStorage.setItem("cbt_students", JSON.stringify(students));
-    db.ref("cbt_2026/students").set(students).catch(() => {});
+
+    const labelTarget = filterKls ? `rombel ${filterKls}` : "filter aktif";
+    if (!confirm(`Reset status ${targets.length} siswa pada ${labelTarget} menjadi "Belum Mulai"?`)) return;
+
+    const updates = {};
+    targets.forEach(s => {
+      s.mapel = "-";
+      s.status = "Belum Mulai";
+      s.warn = 0;
+      s.waktuSelesai = "-";
+      updates[s.id] = s;
+    });
+
+    db.ref("cbt_2026/students").update(updates).then(() => {
+      renderTable();
+      alert(`Berhasil mereset ${targets.length} siswa sekaligus!`);
+    }).catch(() => {
+      renderTable();
+      alert("Reset tersimpan di tampilan, pastikan indikator LIVE FIREBASE hijau.");
+    });
+  }
+
+  // RESET MASSAL 2: Tandai selesai semua siswa yang menggantung di status "Mengerjakan" (jika sudah keluar kelas)
+  function tandaiSelesaiYangMenggantung() {
+    const filterKls = document.getElementById("filter-kelas").value;
+    const targets = students.filter(s => {
+      const matchKelas = !filterKls || s.kelas.toUpperCase() === filterKls.toUpperCase();
+      return matchKelas && s.status === "Mengerjakan";
+    });
+
+    if (!targets.length) {
+      alert("Tidak ada siswa berstatus 'Mengerjakan' pada tampilan ini.");
+      return;
+    }
+
+    if (!confirm(`Ubah status ${targets.length} siswa yang masih "Mengerjakan" menjadi "Selesai"?`)) return;
+
+    const waktu = new Date().toLocaleTimeString("id-ID");
+    const updates = {};
+    targets.forEach(s => {
+      s.status = "Selesai";
+      if (!s.waktuSelesai || s.waktuSelesai === "-") s.waktuSelesai = waktu;
+      updates[s.id] = s;
+    });
+
+    db.ref("cbt_2026/students").update(updates).then(() => {
+      renderTable();
+      alert(`${targets.length} peserta berhasil ditandai SELESAI!`);
+    }).catch(() => {
+      renderTable();
+    });
+  }
+
+  // RESET MASSAL 3: Reset seluruh 422 peserta sekaligus untuk memulai mapel berikutnya
+  function resetAllStudents() {
+    if (!confirm("PERHATIAN: Reset status SELURUH 422 peserta menjadi 'Belum Mulai' untuk persiapan mapel berikutnya?
+
+Pastikan rekap Excel sesi sebelumnya sudah diunduh bila diperlukan.")) return;
+
+    const updates = {};
+    students.forEach(s => {
+      s.mapel = "-";
+      s.status = "Belum Mulai";
+      s.warn = 0;
+      s.waktuSelesai = "-";
+      updates[s.id] = s;
+    });
+
+    db.ref("cbt_2026/students").update(updates).then(() => {
+      renderTable();
+      alert("Seluruh 422 peserta berhasil di-reset sekaligus dan siap masuk mapel berikutnya!");
+    }).catch(() => {
+      renderTable();
+    });
   }
 
   function saveMaxWarn() {
@@ -907,7 +1132,7 @@
         waktuSelesai: "-"
       })).filter(s => s.nama !== "");
 
-      saveStudents();
+      db.ref("cbt_2026/students").set(studentsListToObject(students)).catch(() => {});
       renderTable();
       alert("Berhasil mengimpor dan menyinkronkan " + students.length + " nama siswa!");
     };
@@ -933,7 +1158,7 @@
   function restoreDefaultStudents() {
     if (confirm("Kembalikan daftar peserta ke 422 data siswa bawaan SMAN 1 Rajabasa?")) {
       students = buildDefaultStudents();
-      saveStudents();
+      db.ref("cbt_2026/students").set(studentsListToObject(students)).catch(() => {});
       localStorage.setItem("cbt_data_ver", DATA_VERSION);
       renderTable();
       alert("Data 422 siswa berhasil dipulihkan dan disinkronkan!");
@@ -950,12 +1175,26 @@
     return t === k;
   }
 
+  function refreshMapelSiswa() {
+    db.ref("cbt_2026/subjects").once("value").then((snap) => {
+      const val = snap.val();
+      if (Array.isArray(val) && val.length > 0) subjects = val;
+      else if (val && typeof val === "object") subjects = Object.values(val);
+      selectedSubject = null;
+      document.getElementById("konfirmasi-mulai-box").classList.add("hidden");
+      showPreExam();
+    }).catch(() => {
+      showPreExam();
+    });
+  }
+
   function showPreExam() {
     document.getElementById("view-login").classList.add("hidden");
     document.getElementById("view-pre-exam").classList.remove("hidden");
 
     document.getElementById("info-nama").innerText = currentUser.nama;
     document.getElementById("info-kelas").innerText = currentUser.kelas;
+    document.getElementById("info-status-sesi").innerText = currentUser.status;
 
     const available = subjects.filter(m => m.aktif && matchTargetKelas(m.kelasTarget, currentUser.kelas));
     const listBox = document.getElementById("list-mapel-siswa");
@@ -963,7 +1202,7 @@
 
     if (!available.length) {
       listBox.innerHTML = `<div style="padding:14px; background:#fef3c7; color:#92400e; border-radius:8px; font-size:13px; text-align:center;">
-        Belum ada mata pelajaran yang dibuka untuk rombel <b>${currentUser.kelas}</b>. Silakan tunggu instruksi pengawas.
+        Belum ada mata pelajaran yang dibuka untuk rombel <b>${currentUser.kelas}</b>. Silakan klik tombol <b>🔄 Cek Mapel</b> setelah pengawas membuka sesi.
       </div>`;
       return;
     }
@@ -982,8 +1221,12 @@
   }
 
   function selectMapel(id) {
-    selectedSubject = subjects.find(m => m.id === id);
-    if (!selectedSubject) return;
+    selectedSubject = subjects.find(m => m.id === id && m.aktif);
+    if (!selectedSubject) {
+      alert("Mata pelajaran ini sudah ditutup. Silakan pilih mapel yang sedang dibuka.");
+      showPreExam();
+      return;
+    }
 
     document.getElementById("konfirmasi-mulai-box").classList.remove("hidden");
     document.getElementById("selected-mapel-name").innerText = selectedSubject.nama;
@@ -998,6 +1241,16 @@
 
   function startExam() {
     if (!selectedSubject) return;
+
+    // Pastikan mapel belum ditutup tepat sebelum mulai
+    const latestSubj = subjects.find(m => m.id === selectedSubject.id);
+    if (!latestSubj || !latestSubj.aktif) {
+      alert("Sesi mata pelajaran ini baru saja ditutup oleh panitia!");
+      selectedSubject = null;
+      document.getElementById("konfirmasi-mulai-box").classList.add("hidden");
+      showPreExam();
+      return;
+    }
 
     if (selectedSubject.token) {
       const inputTok = document.getElementById("input-token").value.trim().toUpperCase();
@@ -1014,15 +1267,20 @@
       elem.requestFullscreen().catch(() => {});
     }
 
+    // Tambahkan parameter cache-buster agar browser tidak menampilkan Google Form mapel sebelumnya
+    const sep = selectedSubject.link.includes("?") ? "&" : "?";
+    const freshUrl = `${selectedSubject.link}${sep}_cb=${Date.now()}`;
+
     document.getElementById("view-pre-exam").classList.add("hidden");
     document.getElementById("view-exam").classList.remove("hidden");
     document.getElementById("exam-title").innerText = selectedSubject.nama;
     document.getElementById("exam-student").innerText = `${currentUser.nama} (${currentUser.kelas})`;
-    document.getElementById("exam-frame").src = selectedSubject.link;
+    document.getElementById("exam-frame").src = freshUrl;
 
     currentUser.mapel = selectedSubject.nama;
     currentUser.status = "Mengerjakan";
-    saveStudents();
+    currentUser.waktuSelesai = "-";
+    saveSingleStudent(currentUser);
     isExamActive = true;
 
     remainingSeconds = selectedSubject.durasi * 60;
@@ -1047,7 +1305,8 @@
             osc.stop(sirenAudioCtx.currentTime + 0.45);
           }
         } catch (e) {}
-        alert("⏰ PERINGATAN WAKTU: Sisa waktu ujian tinggal 5 MENIT lagi!\nSegera periksa jawaban Anda dan tekan tombol KIRIM / SUBMIT di Google Form sebelum waktu habis.");
+        alert("⏰ PERINGATAN WAKTU: Sisa waktu ujian tinggal 5 MENIT lagi!
+Segera periksa jawaban Anda dan tekan tombol KIRIM / SUBMIT di Google Form sebelum waktu habis.");
       }
       if (remainingSeconds <= 0) {
         clearInterval(timerInterval);
@@ -1089,16 +1348,14 @@
   // 2. Deteksi Pelanggaran dengan Toleransi Layar Mati / Tombol Samping & Pemilihan Akun
   let violationGraceTimer = null;
   let hiddenStartTime = null;
-  const VIOLATION_GRACE_MS = 3500; // Jeda 3.5 detik untuk pindah tab/aplikasi atau pilih email
-  const SCREEN_OFF_TOLERANCE_MS = 45000; // Toleransi hingga 45 detik jika layar HP mati lalu dinyalakan lagi langsung ke halaman ujian
+  const VIOLATION_GRACE_MS = 3500;
+  const SCREEN_OFF_TOLERANCE_MS = 45000;
 
   function scheduleViolationCheck() {
     if (!isExamActive || violationGraceTimer) return;
     violationGraceTimer = setTimeout(() => {
       violationGraceTimer = null;
       if (!isExamActive) return;
-      // Jangan bunyikan sirine saat layar HP sedang mati total (document.hidden === true),
-      // cukup bunyikan langsung jika layar masih menyala tetapi fokus berpindah ke aplikasi/tab lain (!document.hasFocus()).
       if (!document.hidden && !document.hasFocus()) {
         triggerViolation();
       }
@@ -1118,13 +1375,11 @@
       hiddenStartTime = Date.now();
       cancelViolationCheck();
     } else {
-      // Layar HP hidup kembali atau tab kembali aktif
       requestScreenWakeLock();
       const hiddenDuration = hiddenStartTime ? (Date.now() - hiddenStartTime) : 0;
       hiddenStartTime = null;
       cancelViolationCheck();
 
-      // Jika layar mati/tersembunyi terlalu lama (> 45 detik), baru catat sebagai pelanggaran
       if (hiddenDuration > SCREEN_OFF_TOLERANCE_MS) {
         triggerViolation();
       }
@@ -1199,13 +1454,13 @@
     if (!currentUser) return;
     playSirenAlert(3200);
     currentUser.warn += 1;
-    saveStudents();
+    saveSingleStudent(currentUser);
 
     if (currentUser.warn >= maxWarn) {
       isExamActive = false;
       clearInterval(timerInterval);
       currentUser.status = "Terkunci";
-      saveStudents();
+      saveSingleStudent(currentUser);
       document.getElementById("lock-student-name").innerText = `${currentUser.nama} (${currentUser.kelas})`;
       document.getElementById("lock-screen").classList.remove("hidden");
     } else {
@@ -1219,7 +1474,7 @@ Jangan keluar dari halaman ujian!`);
     if (pin === PIN_PENGAWAS) {
       currentUser.status = "Mengerjakan";
       currentUser.warn = 0;
-      saveStudents();
+      saveSingleStudent(currentUser);
       document.getElementById("lock-screen").classList.add("hidden");
       document.getElementById("unlock-pin").value = "";
       isExamActive = true;
@@ -1237,8 +1492,9 @@ Jangan keluar dari halaman ujian!`);
     clearInterval(timerInterval);
     currentUser.status = "Selesai";
     currentUser.waktuSelesai = new Date().toLocaleTimeString("id-ID");
-    saveStudents();
+    saveSingleStudent(currentUser);
 
+    document.getElementById("exam-frame").src = "about:blank";
     if (document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
@@ -1247,6 +1503,7 @@ Jangan keluar dari halaman ujian!`);
   }
 
   function logout() {
+    document.getElementById("exam-frame").src = "about:blank";
     location.reload();
   }
 </script>
