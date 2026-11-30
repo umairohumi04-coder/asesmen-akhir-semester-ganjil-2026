@@ -955,4 +955,527 @@
     document.getElementById("stat-total").innerText = students.length;
     document.getElementById("stat-selesai").innerText = selesai;
     document.getElementById("stat-mengerjakan").innerText = mengerjakan;
-    document.getElement
+    document.getElementById("stat-langgar").innerText = langgar;
+  }
+
+  function saveSingleStudent(studentObj) {
+    if (!studentObj || !studentObj.id) return;
+    const idx = students.findIndex(s => s.id === studentObj.id);
+    if (idx >= 0) students[idx] = Object.assign({}, studentObj);
+    db.ref("cbt_2026/students/" + studentObj.id).set(studentObj).catch(() => {});
+  }
+
+  function resetStudent(idx) {
+    if (idx < 0) return;
+    students[idx].mapel = "-";
+    students[idx].status = "Belum Mulai";
+    students[idx].warn = 0;
+    students[idx].waktuSelesai = "-";
+    saveSingleStudent(students[idx]);
+    renderTable();
+  }
+
+  function resetByFilter() {
+    const filterKls = document.getElementById("filter-kelas").value;
+    const filterSts = document.getElementById("filter-status").value;
+    const keyword = document.getElementById("search-siswa").value.toLowerCase();
+
+    const targets = students.filter(s => {
+      const matchKelas = !filterKls || s.kelas.toUpperCase() === filterKls.toUpperCase();
+      const matchStatus = !filterSts || s.status === filterSts;
+      const matchKeyword = !keyword || s.nama.toLowerCase().includes(keyword) || s.kelas.toLowerCase().includes(keyword);
+      return matchKelas && matchStatus && matchKeyword;
+    });
+
+    if (!targets.length) {
+      alert("Tidak ada peserta yang sesuai filter saat ini.");
+      return;
+    }
+
+    const labelTarget = filterKls ? `rombel ${filterKls}` : "filter aktif";
+    if (!confirm(`Reset status ${targets.length} siswa pada ${labelTarget} menjadi "Belum Mulai"?`)) return;
+
+    const updates = {};
+    targets.forEach(s => {
+      s.mapel = "-";
+      s.status = "Belum Mulai";
+      s.warn = 0;
+      s.waktuSelesai = "-";
+      updates[s.id] = s;
+    });
+
+    db.ref("cbt_2026/students").update(updates).then(() => {
+      renderTable();
+      alert(`Berhasil mereset ${targets.length} siswa sekaligus!`);
+    }).catch(() => {
+      renderTable();
+      alert("Reset tersimpan di tampilan, pastikan indikator LIVE FIREBASE hijau.");
+    });
+  }
+
+  function tandaiSelesaiYangMenggantung() {
+    const filterKls = document.getElementById("filter-kelas").value;
+    const targets = students.filter(s => {
+      const matchKelas = !filterKls || s.kelas.toUpperCase() === filterKls.toUpperCase();
+      return matchKelas && s.status === "Mengerjakan";
+    });
+
+    if (!targets.length) {
+      alert("Tidak ada siswa berstatus 'Mengerjakan' pada tampilan ini.");
+      return;
+    }
+
+    if (!confirm(`Ubah status ${targets.length} siswa yang masih "Mengerjakan" menjadi "Selesai"?`)) return;
+
+    const waktu = new Date().toLocaleTimeString("id-ID");
+    const updates = {};
+    targets.forEach(s => {
+      s.status = "Selesai";
+      if (!s.waktuSelesai || s.waktuSelesai === "-") s.waktuSelesai = waktu;
+      updates[s.id] = s;
+    });
+
+    db.ref("cbt_2026/students").update(updates).then(() => {
+      renderTable();
+      alert(`${targets.length} peserta berhasil ditandai SELESAI!`);
+    }).catch(() => {
+      renderTable();
+    });
+  }
+
+  function resetAllStudents() {
+    if (!confirm("PERHATIAN: Reset status SELURUH 422 peserta menjadi 'Belum Mulai' untuk persiapan mapel berikutnya?\n\nPastikan rekap Excel sesi sebelumnya sudah diunduh bila diperlukan.")) return;
+
+    const updates = {};
+    students.forEach(s => {
+      s.mapel = "-";
+      s.status = "Belum Mulai";
+      s.warn = 0;
+      s.waktuSelesai = "-";
+      updates[s.id] = s;
+    });
+
+    db.ref("cbt_2026/students").update(updates).then(() => {
+      renderTable();
+      alert("Seluruh 422 peserta berhasil di-reset sekaligus dan siap masuk mapel berikutnya!");
+    }).catch(() => {
+      renderTable();
+    });
+  }
+
+  function saveMaxWarn() {
+    maxWarn = parseInt(document.getElementById("cfg-max-warn").value) || 3;
+    localStorage.setItem("cbt_max_warn", maxWarn);
+    db.ref("cbt_2026/config/maxWarn").set(maxWarn).catch(() => {});
+    alert("Batas pelanggaran disimpan (" + maxWarn + "x).");
+  }
+
+  function downloadTemplateExcel() {
+    const ws = XLSX.utils.json_to_sheet([
+      { NAMA: "AHMAD FAUZI", KELAS: "X-1" },
+      { NAMA: "SITI AMINAH", KELAS: "XI-2" },
+      { NAMA: "BUDI SANTOSO", KELAS: "XII-3" }
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "DataSiswa");
+    XLSX.writeFile(wb, "Template_Nama_Siswa_SMAN1Rajabasa.xlsx");
+  }
+
+  function importExcel() {
+    const fileInput = document.getElementById("excel-file");
+    if (!fileInput.files.length) {
+      alert("Pilih file Excel terlebih dahulu!");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: "array" });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet);
+
+      if (!rows.length) {
+        alert("File Excel kosong!");
+        return;
+      }
+
+      students = rows.map((r, idx) => ({
+        id: "xls_" + idx + "_" + Date.now(),
+        nama: String(r.NAMA || r.Nama || r.nama || "").trim().toUpperCase(),
+        kelas: String(r.KELAS || r.Kelas || r.kelas || "X-1").trim().toUpperCase().replace(/^(XI|XII)\s+(\d+)$/, "$1-$2"),
+        mapel: "-",
+        status: "Belum Mulai",
+        warn: 0,
+        waktuSelesai: "-"
+      })).filter(s => s.nama !== "");
+
+      db.ref("cbt_2026/students").set(studentsListToObject(students)).catch(() => {});
+      renderTable();
+      alert("Berhasil mengimpor dan menyinkronkan " + students.length + " nama siswa!");
+    };
+    reader.readAsArrayBuffer(fileInput.files[0]);
+  }
+
+  function exportExcel() {
+    const dataExport = students.map((s, i) => ({
+      No: i + 1,
+      Nama_Siswa: s.nama,
+      Rombel_Kelas: s.kelas,
+      Mata_Pelajaran: s.mapel,
+      Status_Ujian: s.status,
+      Jumlah_Pelanggaran: s.warn,
+      Waktu_Selesai: s.waktuSelesai
+    }));
+    const ws = XLSX.utils.json_to_sheet(dataExport);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "RekapUjian");
+    XLSX.writeFile(wb, "Rekap_AAS_SMAN1Rajabasa.xlsx");
+  }
+
+  function restoreDefaultStudents() {
+    if (confirm("Kembalikan daftar peserta ke 422 data siswa bawaan SMAN 1 Rajabasa?")) {
+      students = buildDefaultStudents();
+      db.ref("cbt_2026/students").set(studentsListToObject(students)).catch(() => {});
+      localStorage.setItem("cbt_data_ver", DATA_VERSION);
+      renderTable();
+      alert("Data 422 siswa berhasil dipulihkan dan disinkronkan!");
+    }
+  }
+
+  function matchTargetKelas(target, klsSiswa) {
+    const t = target.toUpperCase();
+    const k = klsSiswa.toUpperCase();
+    if (t === "SEMUA") return true;
+    if (t === "TINGKAT_X") return k.startsWith("X-");
+    if (t === "TINGKAT_XI") return k.startsWith("XI-");
+    if (t === "TINGKAT_XII") return k.startsWith("XII-");
+    return t === k;
+  }
+
+  function refreshMapelSiswa() {
+    db.ref("cbt_2026/subjects").once("value").then((snap) => {
+      const val = snap.val();
+      if (Array.isArray(val) && val.length > 0) subjects = val;
+      else if (val && typeof val === "object") subjects = Object.values(val);
+      selectedSubject = null;
+      document.getElementById("konfirmasi-mulai-box").classList.add("hidden");
+      showPreExam();
+    }).catch(() => {
+      showPreExam();
+    });
+  }
+
+  function showPreExam() {
+    document.getElementById("view-login").classList.add("hidden");
+    document.getElementById("view-pre-exam").classList.remove("hidden");
+
+    document.getElementById("info-nama").innerText = currentUser.nama;
+    document.getElementById("info-kelas").innerText = currentUser.kelas;
+    document.getElementById("info-status-sesi").innerText = currentUser.status;
+
+    const available = subjects.filter(m => m.aktif && matchTargetKelas(m.kelasTarget, currentUser.kelas));
+    const listBox = document.getElementById("list-mapel-siswa");
+    listBox.innerHTML = "";
+
+    if (!available.length) {
+      listBox.innerHTML = `<div style="padding:14px; background:#fef3c7; color:#92400e; border-radius:8px; font-size:13px; text-align:center;">
+        Belum ada mata pelajaran yang dibuka untuk rombel <b>${currentUser.kelas}</b>. Silakan klik tombol <b>🔄 Cek Mapel</b> setelah pengawas membuka sesi.
+      </div>`;
+      return;
+    }
+
+    available.forEach(m => {
+      listBox.innerHTML += `
+        <div class="mapel-item">
+          <div>
+            <div style="font-weight:700; color:var(--primary); font-size:14px;">${m.nama}</div>
+            <div style="font-size:12px; color:#64748b;">Target: <b>${m.kelasTarget}</b> • Durasi: ${m.durasi} Menit</div>
+          </div>
+          <button onclick="selectMapel(${m.id})" class="btn btn-primary" style="width:auto; padding:8px 14px; font-size:12px;">Pilih</button>
+        </div>
+      `;
+    });
+  }
+
+  function selectMapel(id) {
+    selectedSubject = subjects.find(m => m.id === id && m.aktif);
+    if (!selectedSubject) {
+      alert("Mata pelajaran ini sudah ditutup. Silakan pilih mapel yang sedang dibuka.");
+      showPreExam();
+      return;
+    }
+
+    document.getElementById("konfirmasi-mulai-box").classList.remove("hidden");
+    document.getElementById("selected-mapel-name").innerText = selectedSubject.nama;
+    document.getElementById("selected-mapel-durasi").innerText = selectedSubject.durasi;
+
+    if (selectedSubject.token) {
+      document.getElementById("token-box").classList.remove("hidden");
+    } else {
+      document.getElementById("token-box").classList.add("hidden");
+    }
+  }
+
+  function startExam() {
+    if (!selectedSubject) return;
+
+    const latestSubj = subjects.find(m => m.id === selectedSubject.id);
+    if (!latestSubj || !latestSubj.aktif) {
+      alert("Sesi mata pelajaran ini baru saja ditutup oleh panitia!");
+      selectedSubject = null;
+      document.getElementById("konfirmasi-mulai-box").classList.add("hidden");
+      showPreExam();
+      return;
+    }
+
+    if (selectedSubject.token) {
+      const inputTok = document.getElementById("input-token").value.trim().toUpperCase();
+      if (inputTok !== selectedSubject.token) {
+        alert("Token ujian salah!");
+        return;
+      }
+    }
+
+    unlockSirenAudio();
+    requestScreenWakeLock();
+    const elem = document.documentElement;
+    if (elem.requestFullscreen) {
+      elem.requestFullscreen().catch(() => {});
+    }
+
+    const sep = selectedSubject.link.includes("?") ? "&" : "?";
+    const freshUrl = `${selectedSubject.link}${sep}_cb=${Date.now()}`;
+
+    document.getElementById("view-pre-exam").classList.add("hidden");
+    document.getElementById("view-exam").classList.remove("hidden");
+    document.getElementById("exam-title").innerText = selectedSubject.nama;
+    document.getElementById("exam-student").innerText = `${currentUser.nama} (${currentUser.kelas})`;
+    document.getElementById("exam-frame").src = freshUrl;
+
+    currentUser.mapel = selectedSubject.nama;
+    currentUser.status = "Mengerjakan";
+    currentUser.waktuSelesai = "-";
+    saveSingleStudent(currentUser);
+    isExamActive = true;
+
+    remainingSeconds = selectedSubject.durasi * 60;
+    let fiveMinWarnShown = false;
+    updateTimerDisplay();
+    timerInterval = setInterval(() => {
+      remainingSeconds--;
+      updateTimerDisplay();
+      if (remainingSeconds === 300 && !fiveMinWarnShown) {
+        fiveMinWarnShown = true;
+        try {
+          unlockSirenAudio();
+          if (sirenAudioCtx) {
+            const osc = sirenAudioCtx.createOscillator();
+            const gain = sirenAudioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(780, sirenAudioCtx.currentTime);
+            gain.gain.setValueAtTime(0.25, sirenAudioCtx.currentTime);
+            osc.connect(gain);
+            gain.connect(sirenAudioCtx.destination);
+            osc.start();
+            osc.stop(sirenAudioCtx.currentTime + 0.45);
+          }
+        } catch (e) {}
+        alert(`⏰ PERINGATAN WAKTU: Sisa waktu ujian tinggal 5 MENIT lagi!\nSegera periksa jawaban Anda dan tekan tombol KIRIM / SUBMIT di Google Form sebelum waktu habis.`);
+      }
+      if (remainingSeconds <= 0) {
+        clearInterval(timerInterval);
+        alert("Waktu ujian habis!");
+        finishExam(true);
+      }
+    }, 1000);
+  }
+
+  function updateTimerDisplay() {
+    const m = Math.floor(remainingSeconds / 60);
+    const s = remainingSeconds % 60;
+    document.getElementById("exam-timer").innerText =
+      String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  let screenWakeLock = null;
+  async function requestScreenWakeLock() {
+    try {
+      if ("wakeLock" in navigator && !screenWakeLock) {
+        screenWakeLock = await navigator.wakeLock.request("screen");
+        screenWakeLock.addEventListener("release", () => {
+          screenWakeLock = null;
+        });
+      }
+    } catch (e) {}
+  }
+
+  function releaseScreenWakeLock() {
+    try {
+      if (screenWakeLock) {
+        screenWakeLock.release().catch(() => {});
+        screenWakeLock = null;
+      }
+    } catch (e) {}
+  }
+
+  let violationGraceTimer = null;
+  let hiddenStartTime = null;
+  const VIOLATION_GRACE_MS = 3500;
+  const SCREEN_OFF_TOLERANCE_MS = 45000;
+
+  function scheduleViolationCheck() {
+    if (!isExamActive || violationGraceTimer) return;
+    violationGraceTimer = setTimeout(() => {
+      violationGraceTimer = null;
+      if (!isExamActive) return;
+      if (!document.hidden && !document.hasFocus()) {
+        triggerViolation();
+      }
+    }, VIOLATION_GRACE_MS);
+  }
+
+  function cancelViolationCheck() {
+    if (violationGraceTimer) {
+      clearTimeout(violationGraceTimer);
+      violationGraceTimer = null;
+    }
+  }
+
+  document.addEventListener("visibilitychange", function() {
+    if (!isExamActive) return;
+    if (document.hidden) {
+      hiddenStartTime = Date.now();
+      cancelViolationCheck();
+    } else {
+      requestScreenWakeLock();
+      const hiddenDuration = hiddenStartTime ? (Date.now() - hiddenStartTime) : 0;
+      hiddenStartTime = null;
+      cancelViolationCheck();
+
+      if (hiddenDuration > SCREEN_OFF_TOLERANCE_MS) {
+        triggerViolation();
+      }
+    }
+  });
+
+  window.addEventListener("blur", function() {
+    if (isExamActive && !document.hidden) {
+      scheduleViolationCheck();
+    }
+  });
+
+  window.addEventListener("focus", function() {
+    if (!document.hidden) {
+      cancelViolationCheck();
+      if (isExamActive) requestScreenWakeLock();
+    }
+  });
+
+  let sirenAudioCtx = null;
+  let sirenStopTimeout = null;
+
+  function unlockSirenAudio() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!sirenAudioCtx) {
+        sirenAudioCtx = new AudioCtx();
+      }
+      if (sirenAudioCtx.state === "suspended") {
+        sirenAudioCtx.resume().catch(() => {});
+      }
+    } catch (e) {}
+  }
+
+  function playSirenAlert(durationMs = 3200) {
+    try {
+      unlockSirenAudio();
+      if (!sirenAudioCtx) return;
+      if (sirenAudioCtx.state === "suspended") {
+        sirenAudioCtx.resume().catch(() => {});
+      }
+
+      if (sirenStopTimeout) clearTimeout(sirenStopTimeout);
+
+      const osc = sirenAudioCtx.createOscillator();
+      const gain = sirenAudioCtx.createGain();
+      osc.type = "sawtooth";
+      gain.gain.setValueAtTime(0.35, sirenAudioCtx.currentTime);
+
+      const now = sirenAudioCtx.currentTime;
+      const step = 0.28;
+      const totalSteps = Math.max(2, Math.floor((durationMs / 1000) / step));
+      for (let i = 0; i < totalSteps; i++) {
+        const freq = i % 2 === 0 ? 880 : 620;
+        osc.frequency.setValueAtTime(freq, now + i * step);
+      }
+
+      osc.connect(gain);
+      gain.connect(sirenAudioCtx.destination);
+      osc.start(now);
+      osc.stop(now + durationMs / 1000);
+
+      sirenStopTimeout = setTimeout(() => {
+        try { osc.disconnect(); } catch (e) {}
+      }, durationMs + 100);
+    } catch (e) {}
+  }
+
+  function triggerViolation() {
+    if (!currentUser) return;
+    playSirenAlert(3200);
+    currentUser.warn += 1;
+    saveSingleStudent(currentUser);
+
+    if (currentUser.warn >= maxWarn) {
+      isExamActive = false;
+      clearInterval(timerInterval);
+      currentUser.status = "Terkunci";
+      saveSingleStudent(currentUser);
+      document.getElementById("lock-student-name").innerText = `${currentUser.nama} (${currentUser.kelas})`;
+      document.getElementById("lock-screen").classList.remove("hidden");
+    } else {
+      alert(`⚠️ PERINGATAN PELANGGARAN (${currentUser.warn}/${maxWarn}) untuk ${currentUser.nama}!\nJangan keluar dari halaman ujian!`);
+    }
+  }
+
+  function unlockByPanitia() {
+    const pin = document.getElementById("unlock-pin").value.trim();
+    if (pin === PIN_PENGAWAS) {
+      currentUser.status = "Mengerjakan";
+      currentUser.warn = 0;
+      saveSingleStudent(currentUser);
+      document.getElementById("lock-screen").classList.add("hidden");
+      document.getElementById("unlock-pin").value = "";
+      isExamActive = true;
+      alert("Kunci dibuka oleh Pengawas.");
+    } else {
+      alert("PIN Salah!");
+    }
+  }
+
+  function finishExam(force = false) {
+    if (!force && !confirm("Yakin sudah mengirim jawaban dan ingin mengakhiri ujian?")) return;
+    cancelViolationCheck();
+    releaseScreenWakeLock();
+    isExamActive = false;
+    clearInterval(timerInterval);
+    currentUser.status = "Selesai";
+    currentUser.waktuSelesai = new Date().toLocaleTimeString("id-ID");
+    saveSingleStudent(currentUser);
+
+    document.getElementById("exam-frame").src = "about:blank";
+    if (document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    alert("Terima kasih! Status ujian " + currentUser.nama + " telah tercatat SELESAI.");
+    logout();
+  }
+
+  function logout() {
+    document.getElementById("exam-frame").src = "about:blank";
+    location.reload();
+  }
+</script>
+</body>
+</html>
